@@ -18,10 +18,13 @@ Window {
     LayerShell.Window.layer: LayerShell.Window.LayerOverlay
     LayerShell.Window.exclusionZone: -1
     LayerShell.Window.scope: "aurora-notify"
-    LayerShell.Window.keyboardInteractivity: LayerShell.Window.KeyboardInteractivityOnDemand
+    LayerShell.Window.keyboardInteractivity: root.replyFocusNeeded
+        ? LayerShell.Window.KeyboardInteractivityOnDemand
+        : LayerShell.Window.KeyboardInteractivityNone
     LayerShell.Window.activateOnShow: false
 
     property var openReplies: ({})
+    property bool replyFocusNeeded: false
     readonly property string themeName: {
         const argument = Qt.application.arguments.find(arg => arg.startsWith("--theme="))
         return argument ? argument.substring(8) : "aurora"
@@ -38,12 +41,18 @@ Window {
 
     function removeCard(id) {
         delete openReplies[id]
+        replyFocusNeeded = Object.values(openReplies).some(Boolean)
         for (let i = 0; i < cardsModel.count; i++) {
             if (cardsModel.get(i).nid === id) {
                 cardsModel.remove(i)
                 return
             }
         }
+    }
+
+    function setReplyOpen(id, value) {
+        openReplies[id] = value
+        replyFocusNeeded = Object.values(openReplies).some(Boolean)
     }
 
     function addCard(incoming) {
@@ -65,6 +74,7 @@ Window {
             bridge.expireNotification(oldId)
             cardsModel.remove(removeIndex)
             delete openReplies[oldId]
+            replyFocusNeeded = Object.values(openReplies).some(Boolean)
         }
     }
 
@@ -130,7 +140,8 @@ Window {
                 required property int nid
                 readonly property var note: JSON.parse(payloadJson)
                 property bool replyOpen: note.id === 2 && Qt.application.arguments.includes("--preview-reply")
-                onReplyOpenChanged: root.openReplies[nid] = replyOpen
+                onReplyOpenChanged: root.setReplyOpen(nid, replyOpen)
+                property bool closing: false
                 property alias draftText: replyInput.text
                 readonly property bool draftHasFocus: replyInput.activeFocus
                 function focusDraft() { replyInput.forceActiveFocus() }
@@ -144,7 +155,20 @@ Window {
                     const answer = replyInput.text.trim()
                     if (!answer) return
                     bridge.sendReply(note.id, answer)
-                    root.removeCard(note.id)
+                    closeAfterClick()
+                }
+
+                function closeAfterClick() {
+                    if (closing) return
+                    closing = true
+                    clickCloseTimer.start()
+                }
+
+                Timer {
+                    id: clickCloseTimer
+                    interval: 180
+                    repeat: false
+                    onTriggered: root.removeCard(card.note.id)
                 }
 
                 Component.onCompleted: intro.start()
@@ -178,7 +202,7 @@ Window {
                         cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                         onClicked: {
                             bridge.invokeAction(card.note.id, "default")
-                            root.removeCard(card.note.id)
+                            card.closeAfterClick()
                         }
                     }
                 }
@@ -244,7 +268,7 @@ Window {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     bridge.dismissNotification(card.note.id)
-                                    root.removeCard(card.note.id)
+                                    card.closeAfterClick()
                                 }
                             }
                         }
@@ -296,7 +320,7 @@ Window {
                                             if (card.replyOpen) Qt.callLater(() => replyInput.forceActiveFocus())
                                         } else {
                                             bridge.invokeAction(card.note.id, actionButton.modelData.key)
-                                            root.removeCard(card.note.id)
+                                            card.closeAfterClick()
                                         }
                                     }
                                 }

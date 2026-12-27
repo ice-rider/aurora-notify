@@ -1,23 +1,72 @@
 # Aurora Notify
 
-Компактные системные уведомления для KDE Plasma/Wayland. Сервис D-Bus написан на Rust, интерфейс — на QML/Qt 6. В комплекте четыре темы: `aurora`, `frost`, `neon`, `paper`.
+Системные уведомления для KDE Plasma на Wayland. Карточки рисует QML, а Rust принимает уведомления приложений через D-Bus и возвращает им нажатия кнопок.
 
-## Сборка
+![Тема Neon: пять уведомлений](previews/neon.png)
 
-Нужны Rust, Qt 6 Declarative, Kirigami и LayerShellQt. На текущей системе они уже установлены.
+## Что работает
+
+- До пяти карточек на экране. Новое уведомление не сбрасывает текст, который уже набран в поле ответа.
+- Кнопки приложений: «Отменить», «Пометить прочитанным» и другие. Нажатие передаётся отправителю уведомления.
+- Быстрый ответ в поле ввода для приложений, которые поддерживают расширение KDE `inline-reply`.
+- Закрытие, время показа и обновление существующего уведомления по его ID.
+- Четыре темы: `neon`, `aurora`, `frost`, `paper`.
+
+## Установка на Arch Linux и Garuda
+
+Нужны Rust, Qt 6, Kirigami и LayerShellQt:
 
 ```bash
+sudo pacman -S --needed rust qt6-base qt6-declarative qt6-wayland kirigami layer-shell-qt
+git clone https://github.com/ice-rider/aurora-notify.git
+cd aurora-notify
 cargo build --release
-target/release/aurora-notify --preview --theme=neon
-target/release/aurora-notify --preview --theme=neon --preview-focus-test
+install -Dm755 target/release/aurora-notify ~/.local/bin/aurora-notify
+install -Dm644 aurora-notify.service ~/.config/systemd/user/aurora-notify.service
 ```
 
-Предпросмотр не занимает D-Bus имя системных уведомлений. Для обычного запуска используйте `aurora-notify --theme=neon` после отключения уведомлений Plasma в настройках системного лотка. Одновременно два обработчика уведомлений работать не могут.
+В настройках системного лотка Plasma отключите элемент **«Уведомления»**. Затем запустите:
 
-Программа поддерживает стандартные действия, действие по клику на карточку, закрытие, замену уведомления по ID и быстрый текстовый ответ KDE (`inline-reply`/`NotificationReplied`). По умолчанию выводит не больше пяти карточек. Открытый ответ и его черновик сохраняются, когда приходит новое уведомление; если стопка заполнена, вытесняется другая карточка. Критические уведомления и быстрые ответы не закрываются автоматически, если отправитель не запросил явное время.
+```bash
+systemctl --user restart plasma-plasmashell.service
+systemctl --user daemon-reload
+systemctl --user enable --now aurora-notify.service
+notify-send 'Aurora Notify' 'Готово: уведомления теперь показывает Neon.'
+```
 
-`aurora-notify.service` — шаблон пользовательского systemd-сервиса. Для смены темы измените аргумент `--theme=` в установленном unit-файле и выполните `systemctl --user daemon-reload && systemctl --user restart aurora-notify.service`.
+Если сервис не запустился, проверьте `systemctl --user status aurora-notify.service`. Он должен владеть D-Bus именем `org.freedesktop.Notifications`; одновременно со штатным обработчиком Plasma запустить его нельзя.
 
-Кнопки стандартных уведомлений работают через `ActionInvoked`; текстовый ответ — через расширение KDE `NotificationReplied`. Форматирование тела и изображения из D-Bus `image-data` пока не отображаются; текст показывается как обычный текст, а иконки приложений берутся из темы значков или `app_icon`.
+## Темы и предпросмотр
 
-Чтобы вернуться к штатным уведомлениям, запустите `bash restore-plasma.sh` из этого каталога. Скрипт выключит сервис Aurora Notify и вернёт виджет уведомлений в системный лоток Plasma. Исходная конфигурация Plasma сохранена также в `~/.config/plasma-org.kde.plasma.desktop-appletsrc.aurora-backup`.
+По умолчанию в systemd-сервисе выбрана тема Neon. Чтобы посмотреть остальные без замены системных уведомлений:
+
+```bash
+target/release/aurora-notify --preview --theme=aurora
+target/release/aurora-notify --preview --theme=frost
+target/release/aurora-notify --preview --theme=paper
+```
+
+![Aurora](previews/aurora.png)
+![Frost](previews/frost.png)
+![Paper](previews/paper.png)
+
+Для постоянной смены темы замените `--theme=neon` в `~/.config/systemd/user/aurora-notify.service`, затем выполните:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user restart aurora-notify.service
+```
+
+## Быстрый ответ
+
+Если приложение прислало кнопку ответа, она открывает поле ввода. Enter или кнопка «Отправить» передают текст приложению. Новые уведомления не закрывают поле и не стирают черновик.
+
+![Поле быстрого ответа](previews/neon-reply.png)
+
+## Ограничения
+
+Aurora Notify показывает обычный текст и значки приложений. HTML-разметка внутри сообщения и встроенные изображения `image-data` пока не отображаются. История уведомлений и режим «Не беспокоить» Plasma после отключения её виджета недоступны в Aurora Notify. Ход копирования файлов KDE обслуживается отдельным сервисом Plasma.
+
+Чтобы вернуться к штатным уведомлениям, выполните `bash restore-plasma.sh` из каталога проекта. Скрипт выключит Aurora Notify и вернёт элемент «Уведомления» в системный лоток.
+
+Код распространяется под [MIT](LICENSE).
